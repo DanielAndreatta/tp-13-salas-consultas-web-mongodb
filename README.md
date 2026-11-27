@@ -1,39 +1,37 @@
-# Trabajo Práctico 12 - Cambio parcial y eliminación de reservas
+# Trabajo Práctico 13 - Buscar y consultar reservas desde la web y la API
 
-## 1. Punto de partida y proyecto
-Este proyecto (copia denominada `tp-12-salas-crud-web-mongodb`) es la culminación del ciclo CRUD. El objetivo es añadir una pantalla web para modificar únicamente un campo específico (estado) y otra pantalla para eliminar una reserva previa confirmación del usuario, reutilizando los servicios de actualización parcial (PATCH) y eliminación (DELETE) ya implementados en la API.
-
-## 2. Entorno y Base de Datos
+## 1. Preparación y Entorno
+Este proyecto implementa un motor de búsqueda unificado para la API y la Web, permitiendo filtrado, ordenamiento y paginación compartiendo un mismo servicio.
 - **Node.js**: >= 22.13.0
-- **Base de Datos**: MongoDB Atlas, clúster gratuito Free (M0). Colección: `reservas`. Base: `reservas_salas_u12`.
-- **Dependencias**: Express 5.2.1, Mongoose 9.10.3.
-- **Configuración**: Copiar `.env.example` a `.env` y configurar la URI de conexión correspondiente. Arrancar con `node --env-file=.env src/index.js`.
+- **Base de Datos**: MongoDB Atlas, clúster gratuito Free (M0). Colección: `reservas`. Base: `reservas_salas_u13`.
+- **Ejecución**: Copiar `.env.example` a `.env`, configurar la URI real de MongoDB y ejecutar `node --env-file=.env src/index.js`.
 
-## 3. Diferencia entre POST web y PATCH/DELETE en la API
-Tanto la aplicación web como la API utilizan exactamente las mismas funciones del servicio (`actualizar` y `eliminar`), pero difieren en su contrato HTTP y respuesta:
-- **API (PATCH / DELETE):** La API recibe objetos JSON o peticiones vacías. Procesa la orden silenciosamente y responde con códigos puros (200 con el objeto modificado, o 204 sin contenido tras eliminar).
-- **Web (POST de estado / POST de eliminar):** Los navegadores HTML no manejan métodos PATCH o DELETE nativamente en sus formularios. Por ello, la web utiliza formularios POST (`x-www-form-urlencoded`). En caso de éxito, el servidor responde con un código de redirección `303 See Other` hacia otra vista. En caso de validación fallida, responde con un HTML `400` que conserva el contexto.
+## 2. Contratos y Rutas Compartidas
+La aplicación expone dos puntos de entrada que comparten el mismo validador de criterios y el mismo servicio de base de datos (`buscar`):
+- **Web**: `GET /reservas` (Renderiza vistas HTML y preserva parámetros en la URL).
+- **API**: `GET /api/reservas/consulta` (Devuelve un objeto JSON paginado con metadatos).
 
-## 4. Rutas y Campos Admitidos
-**Modificación Parcial (Estado):**
-- **API (`PATCH /api/reservas/:id`)**: Admite los campos previos permitidos (personas y estado). 
-- **Web (`GET / POST /reservas/:id/estado`)**: El formulario HTML exige y envía únicamente el campo `estado` (`pendiente` o `confirmada`). Se rechazan envíos vacíos o campos extra.
+Ambas rutas admiten exclusivamente estos parámetros mediante *Query String*:
+- `q`: Búsqueda por fragmento literal en el nombre del estudiante (ignora mayúsculas, soporta signos, máx 60 caracteres). Vacío = todos.
+- `sala`: Filtro de coincidencia exacta (máx 80 caracteres). Vacío = todas.
+- `orden`: `estudiante` (predeterminado), `personas-asc` o `personas-desc`. Desempate siempre por `_id`.
+- `pagina`: Número entero entre 1 y 1000 (predeterminado: 1).
+- `limite`: Número entero entre 1 y 20 (predeterminado: 2).
 
-**Eliminación:**
-- **API (`DELETE /api/reservas/:id`)**: No requiere cuerpo. Elimina directamente.
-- **Web (`GET / POST /reservas/:id/eliminar`)**: Muestra una vista de advertencia. El POST exige un campo oculto exacto `confirmar=si`. Caso contrario, se rechaza.
+## 3. Diferencia conceptual: Buscar vs. Filtrar
+- **Buscar (`q`)**: Opera verificando si el fragmento de texto introducido está *contenido* en algún lugar del campo objetivo (estudiante). Se implementa mediante `$regex` protegiendo los caracteres especiales matemáticos o de puntuación para evitar que actúen como operadores.
+- **Filtrar (`sala`)**: Exige una coincidencia *exacta* e idéntica de toda la cadena de texto contra el valor guardado en la base de datos. 
 
-## 5. Matriz de Pruebas y Evidencia Observada
-*(Ejecutadas sobre reservas de Ana y Bruno)*
+## 4. Matriz de Pruebas Ejecutadas
+*(Pruebas sobre base de 6 reservas de control)*
 
-| Caso de Prueba | Acción Realizada | Resultado Observado |
+| Caso de Prueba | Parámetros enviados | Resultado Observado (API y Web) |
 | :--- | :--- | :--- |
-| **PATCH válido (API)** | `PATCH` con `estado: confirmada`. | 200 OK. El estado se actualizó. Los otros 6 campos se conservaron intactos en la BD. |
-| **PATCH inválido (API)** | `PATCH` vacío o estado inventado. | 400 Bad Request. El documento en la BD no sufrió modificaciones. |
-| **Formulario Parcial Web (Éxito)** | `POST` web enviando estado pendiente. | 303 See Other apuntando a `/reservas/:id`. GET posterior demostró cambio efectivo. |
-| **Formulario Parcial Web (Fallo)** | `POST` web enviando dato inventado. | 400 HTML. Retornó el formulario con explicación, conservando el id y valor digitado. |
-| **Eliminar Web: Cancelar** | Clic en "Cancelar y conservar". | Retornó por GET a la vista anterior. Documento intacto. |
-| **Eliminar Web: Fallo de confirmación**| `POST` web sin `confirmar=si` o extra. | 400 HTML. Advirtió falta de confirmación correcta, sin eliminar datos en la BD. |
-| **Eliminar Web: Éxito** | `POST` web con `confirmar=si`. | 303 See Other a `/reservas`. El ID eliminado devolvió 404 en consulta API posterior. |
-| **Eliminar API** | `DELETE` a un ID de prueba existente. | 204 No Content. La segunda petición devolvió 404, validando el borrado físico. |
-| **Persistencia al Reinicio** | Se detuvo y reinició el servidor. | Las modificaciones parciales y eliminaciones persistieron. CRUD previo operativo. |
+| **Consulta Inicial** | *Ninguno* | 200 OK. Total: 6, Límite: 2, Páginas: 3. Mostró 2 datos. |
+| **Buscar y Filtrar** | `q=ana`, `sala=Sala Norte` | 200 OK. Total: 3. Mostró 2 datos. |
+| **Página Siguiente** | Mismos criterios + `pagina=2` | 200 OK. Total 3. Mostró el 3er dato restante. Los enlaces de paginación web conservaron los criterios. |
+| **Búsqueda Literal** | `q=A+B` | 200 OK. Total: 1. Resolvió sin error de regex. |
+| **Sin coincidencias**| `q=ZZZ` | 200 OK. Total: 0, Páginas: 0. Arreglo `datos` vacío. Web mostró alerta de cero coincidencias. |
+| **Fuera de Rango** | `q=ana`, `sala=Sala Norte`, `pagina=3` | 200 OK. Total: 3. Arreglo `datos` vacío. Web ofreció volver a la página 1. |
+| **Error de Entrada** | `pagina=0` o variable duplicada | 400 Bad Request. API retornó JSON de error, Web retornó HTML general con enlace al catálogo. |
+| **CRUD Previo** | `POST`, `PUT`, `DELETE` a `/:id` | Las funciones de altas, modificaciones parciales/totales y borrados siguen 100% operativas y sin alterar la consulta. |
