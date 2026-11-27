@@ -23,6 +23,16 @@ function comprobarId(id) {
   }
 }
 
+function escaparTexto(texto) {
+  const especiales = "\\^$.*+?()[]{}|";
+  let literal = "";
+  for (const caracter of texto) {
+    if (especiales.includes(caracter)) literal += "\\";
+    literal += caracter;
+  }
+  return literal;
+}
+
 function crearServicioReservasMongo() {
   // --- Funciones previas (Listar, Contar, Obtener, Crear) ---
   async function listar(sala) {
@@ -156,6 +166,48 @@ function crearServicioReservasMongo() {
     };
   }
 
+  async function buscar(criterios) {
+    const filtro = {};
+
+    // 1. Fragmento de nombre (ignorando mayúsculas)
+    if (criterios.q !== "") {
+      filtro.estudiante = { $regex: escaparTexto(criterios.q), $options: "i" };
+    }
+
+    // 2. Filtro exacto por sala
+    if (criterios.sala !== "") {
+      filtro.sala = criterios.sala;
+    }
+
+    // 3. Ordenamiento (desempatando siempre con _id)
+    let ordenMongo = { estudiante: 1, _id: 1 };
+    if (criterios.orden === "personas-asc") {
+      ordenMongo = { personas: 1, _id: 1 };
+    }
+    if (criterios.orden === "personas-desc") {
+      ordenMongo = { personas: -1, _id: 1 };
+    }
+
+    // 4. Paginación y conteo
+    const total = await Reserva.countDocuments(filtro);
+    const salto = (criterios.pagina - 1) * criterios.limite;
+
+    const documentos = await Reserva.find(filtro)
+      .sort(ordenMongo)
+      .skip(salto)
+      .limit(criterios.limite)
+      .lean();
+
+    // 5. Retornamos el objeto completo con los metadatos
+    return {
+      datos: documentos.map(representarReserva),
+      pagina: criterios.pagina,
+      limite: criterios.limite,
+      total,
+      paginas: Math.ceil(total / criterios.limite),
+    };
+  }
+
   return {
     listar,
     contar,
@@ -165,6 +217,7 @@ function crearServicioReservasMongo() {
     actualizar,
     eliminar,
     consultar,
+    buscar,
   };
 }
 

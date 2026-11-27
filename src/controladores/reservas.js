@@ -1,3 +1,6 @@
+const { URLSearchParams } = require("node:url");
+const { leerCriterios } = require("../servicios/criterios-reservas");
+
 function crearControladorReservas(servicioReservas) {
   const salasPermitidas = ["Sala Norte", "Sala Sur", "Sala Multimedia"];
   const turnosPermitidos = ["Mañana", "Tarde", "Noche"];
@@ -10,10 +13,35 @@ function crearControladorReservas(servicioReservas) {
     });
   }
 
-  // Controladores HTML (Sitio Web)
+  // CONTROLADORES HTML (Sitio Web)
+
   async function listar(req, res) {
-    const reservas = await servicioReservas.listar();
-    res.render("reservas/lista", { titulo: "Salas reservadas", reservas });
+    // 1. Leemos y validamos lo que viene en la URL
+    const criterios = leerCriterios(req.query);
+
+    // 2. Buscamos usando nuestro nuevo servicio
+    const resultado = await servicioReservas.buscar(criterios);
+
+    // 3. Función auxiliar para armar los links de paginación
+    function enlacePagina(pagina) {
+      const parametros = new URLSearchParams({
+        q: criterios.q,
+        sala: criterios.sala,
+        orden: criterios.orden,
+        limite: String(criterios.limite),
+        pagina: String(pagina),
+      });
+      return `/reservas?${parametros.toString()}`;
+    }
+
+    // 4. Renderizamos la vista pasando todos los datos
+    res.render("reservas/lista", {
+      titulo: "Reservas de Salas",
+      reservas: resultado.datos, // Los datos de esta página
+      criterios,                 // Para rellenar el formulario
+      resultado,                 // Metadatos (total, paginas, etc.)
+      enlacePagina,              // Para los botones Siguiente/Anterior
+    });
   }
 
   function mostrarFormulario(req, res) {
@@ -209,7 +237,13 @@ function crearControladorReservas(servicioReservas) {
     res.redirect("/reservas");
   }
 
-  // Controladores JSON (API)
+  // CONTROLADORES JSON (API)
+  async function consultarApi(req, res) {
+    const criterios = leerCriterios(req.query);
+    const resultado = await servicioReservas.buscar(criterios);
+    res.json(resultado);
+  }
+
   async function listarApi(req, res) {
     const permitidos = ["sala", "orden", "pagina", "limite"]; // <-- Ampliado
 
@@ -383,6 +417,7 @@ function crearControladorReservas(servicioReservas) {
   return {
     estado,
     listar,
+    consultarApi,
     mostrarFormulario,
     mostrarEdicion,
     guardarEdicion,
